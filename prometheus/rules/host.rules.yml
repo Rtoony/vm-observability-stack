@@ -1,0 +1,54 @@
+# Host / node_exporter alert rules
+groups:
+  - name: host
+    rules:
+      - alert: NodeExporterDown
+        expr: up{job="node"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "node_exporter is down ({{ $labels.instance }})"
+          description: "Host metrics have been unavailable for >2m. The VM or the exporter may be down."
+
+      - alert: HostHighCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "High CPU on {{ $labels.instance }}"
+          description: "CPU >90% for 10m (currently {{ printf \"%.0f\" $value }}%)."
+
+      - alert: HostHighMemory
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "High memory on {{ $labels.instance }}"
+          description: "Memory usage >90% for 10m (currently {{ printf \"%.0f\" $value }}%)."
+
+      - alert: HostDiskFillingUp
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}
+                / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"})) * 100 > 85
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk >85% on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "Filesystem {{ $labels.mountpoint }} is {{ printf \"%.0f\" $value }}% full."
+
+      - alert: HostDiskWillFillIn24h
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}[6h], 24*3600) < 0
+        for: 1h
+        labels: { severity: critical }
+        annotations:
+          summary: "Disk predicted full <24h on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "Linear projection of free space crosses zero within 24h."
+
+      - alert: HostUnusualReboot
+        expr: node_time_seconds - node_boot_time_seconds < 300
+        for: 1m
+        labels: { severity: info }
+        annotations:
+          summary: "{{ $labels.instance }} recently rebooted"
+          description: "Uptime is under 5 minutes — the host booted recently."

@@ -1,0 +1,37 @@
+# Container / cAdvisor alert rules
+groups:
+  - name: containers
+    rules:
+      - alert: ContainerKilledOOM
+        expr: increase(container_oom_events_total[10m]) > 0
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "Container OOM-killed: {{ $labels.name }}"
+          description: "{{ $labels.name }} was killed by the OOM reaper in the last 10m."
+
+      - alert: ContainerRestartLoop
+        expr: changes(container_start_time_seconds{name!=""}[15m]) > 3
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "Container restart loop: {{ $labels.name }}"
+          description: "{{ $labels.name }} restarted >3 times in 15m."
+
+      - alert: ContainerHighMemory
+        expr: |
+          (container_memory_working_set_bytes{name!=""}
+            / (container_spec_memory_limit_bytes{name!=""} > 0)) * 100 > 90
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Container memory >90% of limit: {{ $labels.name }}"
+          description: "{{ $labels.name }} is at {{ printf \"%.0f\" $value }}% of its memory limit."
+
+      - alert: CadvisorDown
+        expr: up{job="cadvisor"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "cAdvisor is down"
+          description: "Per-container metrics unavailable for >5m."

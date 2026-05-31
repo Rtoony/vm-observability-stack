@@ -1,0 +1,51 @@
+# =============================================================================
+# Caddy — the only network-exposed service. Terminates TLS and reverse-proxies
+# to Grafana and the Uptime Kuma status page. Everything else stays internal.
+#
+# {$BASE_DOMAIN} / {$ACME_EMAIL} are read from the container environment
+# (passed through from .env via docker-compose.yml).
+#
+# DEFAULT: Caddy's *internal* CA (self-signed root) — correct for a private
+# hostname like *.example.internal. Clients must trust Caddy's root, or you
+# accept the browser warning on an internal tool. For publicly-resolvable
+# names, delete the `tls internal` lines and Caddy auto-provisions Let's
+# Encrypt certs (needs port 80/443 reachable or a DNS-01 plugin).
+# =============================================================================
+{
+	email {$ACME_EMAIL}
+	# admin off   # uncomment to disable the local admin API
+}
+
+# --- Grafana (single pane of glass) -----------------------------------------
+grafana.{$BASE_DOMAIN} {
+	tls internal
+	encode zstd gzip
+	reverse_proxy grafana:3000
+}
+
+# --- Uptime Kuma status page ------------------------------------------------
+status.{$BASE_DOMAIN} {
+	tls internal
+	encode zstd gzip
+	reverse_proxy uptime-kuma:3001
+}
+
+# --- Optional: expose Prometheus / Alertmanager behind basic auth -----------
+# Generate a hash with:  docker run --rm caddy:2.8 caddy hash-password --plaintext 'yourpass'
+# Then uncomment and paste the hash.
+#
+# prom.{$BASE_DOMAIN} {
+# 	tls internal
+# 	basic_auth {
+# 		admin <PASTE_BCRYPT_HASH>
+# 	}
+# 	reverse_proxy prometheus:9090
+# }
+#
+# alerts.{$BASE_DOMAIN} {
+# 	tls internal
+# 	basic_auth {
+# 		admin <PASTE_BCRYPT_HASH>
+# 	}
+# 	reverse_proxy alertmanager:9093
+# }

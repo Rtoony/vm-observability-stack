@@ -1,0 +1,84 @@
+# =============================================================================
+# Alertmanager config TEMPLATE.
+# Rendered to ./alertmanager/alertmanager.yml by `make bootstrap` (envsubst),
+# substituting ${VARS} from .env. The rendered file is GITIGNORED.
+#
+# DEFAULT: email-only, so a fresh `make bootstrap && make validate` is green.
+# Slack / Teams / Telegram blocks are commented out below — UNCOMMENT the ones
+# you want, fill the matching vars in .env, re-run `make bootstrap`, then:
+#   make check-alertmanager      (runs `amtool check-config`)
+# (An empty webhook URL / bot token is invalid, so only enable filled channels.)
+#
+# Note: `{{ ... }}` below is Go templating consumed by Alertmanager at runtime;
+# envsubst only touches `${...}`, so these are left intact.
+# =============================================================================
+
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: '${SMTP_SMARTHOST}'
+  smtp_from: '${SMTP_FROM}'
+  smtp_require_tls: ${SMTP_REQUIRE_TLS}
+  # Uncomment if your relay needs auth:
+  # smtp_auth_username: '${SMTP_AUTH_USERNAME}'
+  # smtp_auth_password: '${SMTP_AUTH_PASSWORD}'
+
+# Group related alerts, throttle repeats.
+route:
+  receiver: default            # catch-all (email)
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity = critical']
+      receiver: critical-fanout
+      repeat_interval: 1h
+      continue: true
+    - matchers: ['severity = info']
+      receiver: default
+      repeat_interval: 24h
+
+# Inhibit noise: if a host is down, suppress its component alerts.
+inhibit_rules:
+  - source_matchers: ['alertname = NodeExporterDown']
+    target_matchers: ['severity =~ "warning|info"']
+    equal: ['instance']
+
+receivers:
+  - name: default
+    email_configs:
+      - to: '${SMTP_TO}'
+        send_resolved: true
+
+  # Fans a critical alert out to every ENABLED channel at once.
+  # Email is on by default; uncomment the others once their .env vars are set.
+  - name: critical-fanout
+    email_configs:
+      - to: '${SMTP_TO}'
+        send_resolved: true
+    # --- Slack: uncomment after setting SLACK_WEBHOOK_URL -------------------
+    # slack_configs:
+    #   - api_url: '${SLACK_WEBHOOK_URL}'
+    #     channel: '${SLACK_CHANNEL}'
+    #     send_resolved: true
+    #     title: '{{ .CommonLabels.alertname }} ({{ .CommonLabels.severity }})'
+    #     text: >-
+    #       {{ range .Alerts }}*{{ .Annotations.summary }}*
+    #       {{ .Annotations.description }}
+    #       {{ end }}
+    # --- Microsoft Teams: uncomment after setting TEAMS_WEBHOOK_URL ---------
+    # Points at a Power Automate "Workflows" webhook OR a prometheus-msteams
+    # bridge. See docs/RUNBOOK.md "Microsoft Teams alerts".
+    # webhook_configs:
+    #   - url: '${TEAMS_WEBHOOK_URL}'
+    #     send_resolved: true
+    # --- Telegram: uncomment after setting TELEGRAM_BOT_TOKEN --------------
+    # telegram_configs:
+    #   - bot_token: '${TELEGRAM_BOT_TOKEN}'
+    #     chat_id: ${TELEGRAM_CHAT_ID}
+    #     parse_mode: HTML
+    #     send_resolved: true
+    #     message: >-
+    #       <b>{{ .CommonLabels.alertname }}</b> ({{ .CommonLabels.severity }})
+    #       {{ range .Alerts }}{{ .Annotations.summary }} — {{ .Annotations.description }}
+    #       {{ end }}

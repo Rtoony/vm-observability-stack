@@ -1,0 +1,249 @@
+# =============================================================================
+# VM Observability Stack — single-host monitoring, logging & visualization
+# Modeled on the "Nexus" homelab pattern: Prometheus -> exporters -> Grafana,
+# with Loki for logs, Alertmanager for routing, and Uptime Kuma as an
+# independent watchdog. Caddy fronts everything with TLS + auth.
+#
+# Security posture (see docs/SECURITY.md):
+#   - ONLY Caddy publishes to the network (80/443).
+#   - Everything else binds to 127.0.0.1 (dev access) or is network-internal.
+#   - No secrets live in this file. See .env / .env.example.
+#
+# Image tags are pinned to known-good versions as of authoring (2026-05).
+# Codex: verify against current upstream releases and bump deliberately.
+# =============================================================================
+
+name: vmobs
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  alertmanager_data:
+  loki_data:
+  uptimekuma_data:
+  caddy_data:
+  caddy_config:
+
+services:
+  # ---------------------------------------------------------------------------
+  # Reverse proxy / TLS / auth — the only service exposed to the network.
+  # ---------------------------------------------------------------------------
+  caddy:
+    image: caddy:2.8
+    container_name: vmobs-caddy
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:-vmobs.example.internal}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [monitoring]
+    depends_on: [grafana, uptime-kuma]
+
+  # ---------------------------------------------------------------------------
+  # Metrics: Prometheus + exporters
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: vmobs-prometheus
+    restart: unless-stopped
+    logging: *default-logging
+    user: "65534:65534"  # nobody
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROM_RETENTION:-45d}
+      - --storage.tsdb.retention.size=${PROM_RETENTION_SIZE:-10GB}
+      - --web.enable-lifecycle  # allows `curl -X POST .../-/reload`
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks: [monitoring]
+    depends_on: [alertmanager]
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: vmobs-node-exporter
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - --path.rootfs=/host
+      - --collector.systemd
+      - --collector.processes
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    networks: [monitoring]
+    # No host port: Prometheus scrapes it over the monitoring network.
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: vmobs-cadvisor
+    restart: unless-stopped
+    logging: *default-logging
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks: [monitoring]
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: vmobs-blackbox
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    networks: [monitoring]
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: vmobs-postgres-exporter
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      # Points at the CAD app database. Fill DATA_SOURCE_NAME in .env.
+      # Example: postgresql://monitor:PASS@cad-db.example.internal:5432/cad?sslmode=disable
+      DATA_SOURCE_NAME: ${DATA_SOURCE_NAME:?set DATA_SOURCE_NAME in .env}
+    networks: [monitoring]
+    profiles: ["postgres"]   # `docker compose --profile postgres up`
+
+  # --- MySQL/MariaDB alternative (swap for postgres-exporter if needed) -------
+  # mysqld-exporter:
+  #   image: prom/mysqld-exporter:v0.15.1
+  #   container_name: vmobs-mysqld-exporter
+  #   restart: unless-stopped
+  #   environment:
+  #     DATA_SOURCE_NAME: ${MYSQL_DSN:?set MYSQL_DSN in .env}
+  #   networks: [monitoring]
+  #   profiles: ["mysql"]
+
+  # ---------------------------------------------------------------------------
+  # Logs: Loki + Promtail
+  # ---------------------------------------------------------------------------
+  loki:
+    image: grafana/loki:3.1.0
+    container_name: vmobs-loki
+    restart: unless-stopped
+    logging: *default-logging
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    networks: [monitoring]
+
+  promtail:
+    image: grafana/promtail:3.1.0
+    container_name: vmobs-promtail
+    restart: unless-stopped
+    logging: *default-logging
+    command: -config.file=/etc/promtail/promtail-config.yml
+    volumes:
+      - ./promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [monitoring]
+    depends_on: [loki]
+
+  # ---------------------------------------------------------------------------
+  # Alerting: Alertmanager (email + Slack/Teams + Telegram)
+  # ---------------------------------------------------------------------------
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: vmobs-alertmanager
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      # NOTE: alertmanager.yml is RENDERED from alertmanager.yml.tmpl by
+      # `make bootstrap` (envsubst) and is gitignored — it contains secrets.
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    networks: [monitoring]
+
+  # ---------------------------------------------------------------------------
+  # Visualization: Grafana (provisioned datasources + dashboards as code)
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: vmobs-grafana
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?set GF_ADMIN_PASSWORD in .env}
+      GF_SERVER_ROOT_URL: https://grafana.${BASE_DOMAIN:-vmobs.example.internal}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [monitoring]
+    depends_on: [prometheus, loki]
+
+  # ---------------------------------------------------------------------------
+  # Independent watchdog + shareable status page (survives Prometheus dying)
+  # ---------------------------------------------------------------------------
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: vmobs-uptime-kuma
+    restart: unless-stopped
+    logging: *default-logging
+    volumes:
+      - uptimekuma_data:/app/data
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks: [monitoring]
+
+  # ---------------------------------------------------------------------------
+  # Self-healing: restart any container that reports unhealthy
+  # (the Docker-world equivalent of the homelab's watchdog timers)
+  # ---------------------------------------------------------------------------
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    container_name: vmobs-autoheal
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: all
+      AUTOHEAL_INTERVAL: "30"
+      AUTOHEAL_START_PERIOD: "60"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [monitoring]

@@ -1,0 +1,14 @@
+# Dashboard provider — loads every JSON file under ./json into Grafana on boot.
+apiVersion: 1
+
+providers:
+  - name: vmobs
+    orgId: 1
+    folder: VM Observability
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/json
+      foldersFromFilesStructure: false

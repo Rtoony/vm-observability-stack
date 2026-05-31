@@ -1,0 +1,16 @@
+# Secrets & rendered configs — NEVER commit these
+.env
+.env.local
+alertmanager/alertmanager.yml          # rendered from .tmpl by `make bootstrap`
+*.local.yml
+secrets/
+
+# Runtime / data
+data/
+*.log
+
+# Editor / OS cruft
+.DS_Store
+.idea/
+.vscode/
+*.swp
