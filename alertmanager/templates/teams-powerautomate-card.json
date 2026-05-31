@@ -1,0 +1,51 @@
+{
+  "type": "AdaptiveCard",
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "version": "1.4",
+  "msteams": { "width": "Full" },
+  "body": [
+    {
+      "type": "Container",
+      "style": "attention",
+      "bleed": true,
+      "items": [
+        {
+          "type": "TextBlock",
+          "size": "Large",
+          "weight": "Bolder",
+          "wrap": true,
+          "text": "@{if(equals(triggerBody()?['status'],'firing'),'🔥 FIRING','✅ RESOLVED')} — @{triggerBody()?['commonLabels']?['alertname']}"
+        }
+      ]
+    },
+    {
+      "type": "FactSet",
+      "facts": [
+        { "title": "Severity", "value": "@{coalesce(triggerBody()?['commonLabels']?['severity'],'-')}" },
+        { "title": "Status", "value": "@{triggerBody()?['status']}" },
+        { "title": "Site", "value": "@{coalesce(triggerBody()?['commonLabels']?['site'],'-')}" },
+        { "title": "Instance", "value": "@{coalesce(triggerBody()?['commonLabels']?['instance'],'-')}" },
+        { "title": "Alerts", "value": "@{length(triggerBody()?['alerts'])}" }
+      ]
+    },
+    {
+      "type": "TextBlock",
+      "wrap": true,
+      "spacing": "Medium",
+      "text": "@{variables('AlertSummaryLines')}"
+    },
+    {
+      "type": "TextBlock",
+      "isSubtle": true,
+      "spacing": "Small",
+      "text": "Receiver: @{triggerBody()?['receiver']}"
+    }
+  ],
+  "actions": [
+    {
+      "type": "Action.OpenUrl",
+      "title": "Open Alertmanager",
+      "url": "@{triggerBody()?['externalURL']}"
+    }
+  ]
+}

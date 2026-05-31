@@ -89,6 +89,20 @@ All real values live in `.env` (gitignored) — never in committed files.
 7. **Caddy auth** — if exposing Prometheus/Alertmanager via Caddy, generate a
    bcrypt hash (`caddy hash-password`) and uncomment those site blocks.
 
+### Ready-made templates & helpers (already in the repo)
+- `make install-docker` — install Docker + Compose on a fresh VM (apt/dnf).
+- `make dashboards` — fetch + datasource-rewrite the community dashboards
+  (Node Exporter Full 1860, Docker 893, Postgres 9628, Blackbox 7587).
+- **Teams**: `alertmanager/templates/` has a Power Automate Adaptive Card
+  (`teams-powerautomate-card.json`) and a prometheus-msteams template, with full
+  wiring steps in that folder's README. Microsoft retired O365 connectors — use
+  Power Automate (no extra container) first.
+- **Alloy option**: `make up-alloy` swaps Promtail for Grafana Alloy
+  (`alloy/config.alloy` + `docker-compose.alloy.yml`).
+- **Growth**: `docs/FUTURE-SERVICES.md` is the roadmap for other internal apps
+  this VM could host (wiki, Git, DB admin, SSO, automation) — the monitoring
+  stack already covers any container you add.
+
 ## 6. Hard constraints (do NOT violate)
 
 - **NEVER commit secrets.** No tokens, passwords, webhook URLs, real internal

@@ -3,14 +3,20 @@
 .DEFAULT_GOAL := help
 SHELL := /usr/bin/env bash
 
-.PHONY: help bootstrap validate check-alertmanager up down restart logs ps reload-prometheus pull
+.PHONY: help install-docker bootstrap validate check-alertmanager dashboards up up-alloy down restart logs ps reload-prometheus pull
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
+install-docker: ## Install Docker Engine + Compose on a fresh VM (uses sudo)
+	@bash scripts/install-docker.sh
+
 bootstrap: ## Render secret configs from .env (run before first 'up')
 	@bash scripts/bootstrap.sh
+
+dashboards: ## Fetch community dashboards (1860/893/9628/7587) into provisioning
+	@bash scripts/fetch-dashboards.sh
 
 validate: ## Static-check every config via official tool images
 	@bash scripts/validate.sh
@@ -23,6 +29,11 @@ up: bootstrap ## Render configs then start the full stack (Postgres profile)
 	@docker compose --profile postgres up -d
 	@echo "Grafana:  https://grafana.$$(grep -E '^BASE_DOMAIN=' .env | cut -d= -f2)"
 	@echo "Status:   https://status.$$(grep -E '^BASE_DOMAIN=' .env | cut -d= -f2)"
+
+up-alloy: bootstrap ## Start the stack using Grafana Alloy instead of Promtail
+	@docker compose -f docker-compose.yml -f docker-compose.alloy.yml --profile postgres up -d
+	@docker compose stop promtail 2>/dev/null || true
+	@echo "Alloy enabled; promtail stopped to avoid double-shipping logs."
 
 down: ## Stop the stack (keeps volumes/data)
 	@docker compose --profile postgres down

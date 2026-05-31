@@ -1,0 +1,46 @@
+{{/*
+  prometheus-msteams card template (Adaptive Card format).
+  Use ONLY if you run the prometheus-msteams bridge instead of Power Automate
+  (see docker-compose.msteams.yml). Reference it via the bridge's
+  TEMPLATE_FILE / config. Power Automate (teams-powerautomate-card.json) is the
+  recommended, container-free path.
+*/}}
+{{ define "teams.card" }}
+{
+  "type": "message",
+  "attachments": [
+    {
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "content": {
+        "type": "AdaptiveCard",
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "version": "1.4",
+        "msteams": { "width": "Full" },
+        "body": [
+          {
+            "type": "TextBlock",
+            "size": "Large",
+            "weight": "Bolder",
+            "wrap": true,
+            "text": "{{ if eq .Status "firing" }}🔥 FIRING{{ else }}✅ RESOLVED{{ end }} — {{ .CommonLabels.alertname }} ({{ .CommonLabels.severity }})"
+          },
+          {{ range .Alerts }}
+          {
+            "type": "Container",
+            "separator": true,
+            "items": [
+              { "type": "TextBlock", "weight": "Bolder", "wrap": true, "text": "{{ .Annotations.summary }}" },
+              { "type": "TextBlock", "isSubtle": true, "wrap": true, "text": "{{ .Annotations.description }}" }
+            ]
+          },
+          {{ end }}
+          { "type": "TextBlock", "isSubtle": true, "text": "Site: {{ .CommonLabels.site }}" }
+        ],
+        "actions": [
+          { "type": "Action.OpenUrl", "title": "Open Alertmanager", "url": "{{ .ExternalURL }}" }
+        ]
+      }
+    }
+  ]
+}
+{{ end }}

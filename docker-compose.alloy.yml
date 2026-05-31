@@ -1,0 +1,27 @@
+# Optional override: use Grafana Alloy instead of Promtail for log shipping.
+#   docker compose -f docker-compose.yml -f docker-compose.alloy.yml up -d
+#
+# This adds the `alloy` service. To avoid double-shipping logs, ALSO stop
+# promtail:  docker compose stop promtail   (or set its profile so it doesn't
+# start — see the note in docs/RUNBOOK.md "Switching to Alloy").
+services:
+  alloy:
+    image: grafana/alloy:v1.3.1
+    container_name: vmobs-alloy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "127.0.0.1:12345:12345"   # Alloy UI (debug)
+    networks: [monitoring]
+    depends_on: [loki]

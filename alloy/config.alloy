@@ -1,0 +1,63 @@
+// =============================================================================
+// Grafana Alloy — optional single-agent replacement for Promtail.
+// Ships Docker + journal logs to Loki. (Alloy can also scrape Prometheus
+// targets and run exporters; this template keeps it to the log pipeline so it
+// drops in next to the existing Prometheus without overlap.)
+//
+// Enable with the docker-compose.alloy.yml override; disable promtail there.
+// Docs: https://grafana.com/docs/alloy/latest/
+// =============================================================================
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+// ---- Discover & tail Docker container logs ---------------------------------
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "docker" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "compose_project"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.docker.output
+  forward_to = [loki.write.default.receiver]
+  labels     = { job = "docker" }
+}
+
+// ---- System journal --------------------------------------------------------
+loki.source.journal "journal" {
+  max_age    = "12h"
+  path       = "/var/log/journal"
+  forward_to = [loki.write.default.receiver]
+  labels     = { job = "systemd-journal" }
+  relabel_rules = discovery.relabel.journal.rules
+}
+
+discovery.relabel "journal" {
+  targets = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+}
+
+// ---- Ship to Loki ----------------------------------------------------------
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

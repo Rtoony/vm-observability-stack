@@ -1,0 +1,20 @@
+# Optional override: prometheus-msteams bridge (Teams Option B).
+# Use only if you prefer the bridge over Power Automate:
+#   docker compose -f docker-compose.yml -f docker-compose.msteams.yml up -d
+# Then point Alertmanager's Teams webhook at http://msteams:2000/alertmanager
+# and set TEAMS_WEBHOOK_URL (the Power Automate / connector URL the bridge posts to).
+services:
+  msteams:
+    image: quay.io/prometheusmsteams/prometheus-msteams:v1.5.2
+    container_name: vmobs-msteams
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      TEAMS_INCOMING_WEBHOOK_URL: ${TEAMS_WEBHOOK_URL}
+      TEAMS_REQUEST_URI: alertmanager
+      TEMPLATE_FILE: /templates/msteams-bridge-card.tmpl
+    volumes:
+      - ./alertmanager/templates:/templates:ro
+    networks: [monitoring]

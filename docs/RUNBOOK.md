@@ -30,16 +30,54 @@ docker compose exec alertmanager amtool silence add instance="cad-vm" --duration
 ```
 
 ## Microsoft Teams alerts
-Microsoft **retired the O365 "Incoming Webhook" connectors**. Two supported paths:
+Microsoft **retired the O365 "Incoming Webhook" connectors**. Ready-to-use card
+templates and full step-by-step wiring live in
+[`alertmanager/templates/README.md`](../alertmanager/templates/README.md):
+- **Power Automate "Workflows" webhook (recommended, no extra container)** —
+  uses `alertmanager/templates/teams-powerautomate-card.json`.
+- **prometheus-msteams bridge** — uses `alertmanager/templates/msteams-bridge-card.tmpl`
+  + `docker-compose.msteams.yml`.
 
-1. **Power Automate "Workflows" webhook (recommended)**
-   - In Teams: channel ⋯ → Workflows → "Post to a channel when a webhook request
-     is received". Copy the generated HTTP POST URL into `TEAMS_WEBHOOK_URL`.
-   - Alertmanager's `webhook_configs` posts its JSON; format the Adaptive Card in
-     the flow. Re-run `make bootstrap`.
-2. **prometheus-msteams bridge**
-   - Run the `prometheus-msteams` container, point Alertmanager's webhook at it,
-     and give it a card template. Heavier but produces nicer cards.
+### Alertmanager webhook payload (for the Power Automate trigger schema)
+Paste this into the flow trigger's "Request Body JSON Schema" so fields show up
+in the dynamic-content picker:
+```json
+{
+  "type": "object",
+  "properties": {
+    "receiver": { "type": "string" },
+    "status": { "type": "string" },
+    "externalURL": { "type": "string" },
+    "commonLabels": { "type": "object" },
+    "commonAnnotations": { "type": "object" },
+    "alerts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string" },
+          "labels": { "type": "object" },
+          "annotations": { "type": "object" },
+          "startsAt": { "type": "string" },
+          "endsAt": { "type": "string" }
+        }
+      }
+    }
+  }
+}
+```
+
+## Switching to Grafana Alloy (instead of Promtail)
+`make up-alloy` starts the stack with the `alloy` service
+(`alloy/config.alloy`) and stops `promtail` so logs aren't shipped twice. To
+make it permanent, keep using `up-alloy`, or move promtail behind a compose
+profile so plain `make up` no longer starts it. Alloy's debug UI is at
+`http://127.0.0.1:12345`.
+
+## Pre-loaded community dashboards
+Run `make dashboards` on the VM to fetch Node Exporter Full (1860), Docker/
+cAdvisor (893), PostgreSQL (9628), and Blackbox (7587) into the provisioning
+folder (datasource UIDs auto-rewritten), then `docker compose restart grafana`.
 
 ## Slack alerts
 Create an Incoming Webhook, put it in `SLACK_WEBHOOK_URL`, set `SLACK_CHANNEL`,

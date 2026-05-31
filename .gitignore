@@ -5,6 +5,13 @@ alertmanager/alertmanager.yml          # rendered from .tmpl by `make bootstrap`
 *.local.yml
 secrets/
 
+# Vendored community dashboards fetched by scripts/fetch-dashboards.sh
+# (large; re-fetch on the VM rather than committing). Keep our own boards.
+grafana/provisioning/dashboards/json/node-exporter-full.json
+grafana/provisioning/dashboards/json/docker-cadvisor.json
+grafana/provisioning/dashboards/json/postgres.json
+grafana/provisioning/dashboards/json/blackbox.json
+
 # Runtime / data
 data/
 *.log

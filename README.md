@@ -50,6 +50,14 @@ Then open `https://grafana.<your-domain>` and `https://status.<your-domain>`.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — phased build with per-phase acceptance criteria.
 - [docs/SECURITY.md](docs/SECURITY.md) — secrets, exposure, TLS, auth, hardening.
 - [docs/RUNBOOK.md](docs/RUNBOOK.md) — day-2 ops: alerts, silences, backups, dashboards.
+- [docs/FUTURE-SERVICES.md](docs/FUTURE-SERVICES.md) — what else this VM could host (wiki, Git, DB admin, SSO, automation).
+
+## Extras included
+
+- `make install-docker` — provision Docker + Compose on a fresh VM.
+- `make dashboards` — pull community dashboards (1860/893/9628/7587), datasource-rewritten.
+- `make up-alloy` — run with Grafana Alloy instead of Promtail.
+- Teams alert templates (Power Automate + prometheus-msteams) in [`alertmanager/templates/`](alertmanager/templates/).
 
 ## Security in one line
 
